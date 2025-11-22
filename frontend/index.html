@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Steganography App</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 20px; }
+        .container { display: flex; flex-direction: column; gap: 20px; }
+        .tab { display: flex; gap: 10px; margin-bottom: 20px; }
+        .tab button { padding: 10px 20px; border: none; background: #f0f0f0; cursor: pointer; }
+        .tab button.active { background: #4CAF50; color: white; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        .dropzone { border: 2px dashed #ccc; padding: 20px; text-align: center; cursor: pointer; margin-bottom: 20px; }
+        #preview, #decodedPreview { max-width: 100%; max-height: 300px; margin: 10px 0; }
+        textarea { width: 100%; min-height: 100px; margin: 10px 0; padding: 10px; }
+        button { padding: 10px 20px; background: #4CAF50; color: white; border: none; cursor: pointer; }
+        button:disabled { background: #cccccc; cursor: not-allowed; }
+        .error { color: red; }
+        .success { color: green; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Steganography App</h1>
+        <div class="tab">
+            <button class="tablinks active" onclick="openTab('encode')">Encode</button>
+            <button class="tablinks" onclick="openTab('decode')">Decode</button>
+        </div>
+        
+        <div id="encode" class="tab-content active">
+            <h2>Encode a Message</h2>
+            <div class="dropzone" onclick="document.getElementById('encodeInput').click()">
+                <p>Click to select an image</p>
+                <input type="file" id="encodeInput" accept="image/*" style="display: none;">
+                <img id="preview" style="display: none;">
+            </div>
+            <textarea id="message" placeholder="Enter your secret message..."></textarea>
+            <button id="encodeBtn" disabled>Encode Message</button>
+            <div id="encodeResult"></div>
+        </div>
+        
+        <div id="decode" class="tab-content">
+            <h2>Decode a Message</h2>
+            <div class="dropzone" onclick="document.getElementById('decodeInput').click()">
+                <p>Click to select an encoded image</p>
+                <input type="file" id="decodeInput" accept="image/*" style="display: none;">
+                <img id="decodedPreview" style="display: none;">
+            </div>
+            <button id="decodeBtn" disabled>Decode Message</button>
+            <div id="decodeResult">
+                <h3>Hidden Message:</h3>
+                <div id="decodedMessage"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function openTab(tabName) {
+            document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active'));
+            document.querySelectorAll('.tab button').forEach(btn => btn.classList.remove('active'));
+            document.getElementById(tabName).classList.add('active');
+            event.currentTarget.classList.add('active');
+        }
+
+        // Encode functionality
+        const encodeInput = document.getElementById('encodeInput');
+        const encodeBtn = document.getElementById('encodeBtn');
+        const messageInput = document.getElementById('message');
+
+        encodeInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    document.getElementById('preview').src = e.target.result;
+                    document.getElementById('preview').style.display = 'block';
+                    encodeBtn.disabled = !messageInput.value.trim();
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+
+        messageInput.addEventListener('input', () => {
+            encodeBtn.disabled = !(encodeInput.files.length > 0 && messageInput.value.trim() !== '');
+        });
+
+        encodeBtn.addEventListener('click', async () => {
+            const formData = new FormData();
+            formData.append('image', encodeInput.files[0]);
+            formData.append('message', messageInput.value.trim());
+
+            try {
+                encodeBtn.disabled = true;
+                encodeBtn.textContent = 'Encoding...';
+                
+                const response = await fetch('http://localhost:5001/api/encode', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                if (response.ok) {
+                    const blob = await response.blob();
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = 'encoded.png';
+                    a.click();
+                    document.getElementById('encodeResult').innerHTML = 
+                        '<p class="success">Message encoded successfully! The image has been downloaded.</p>';
+                } else {
+                    const error = await response.json();
+                    document.getElementById('encodeResult').innerHTML = 
+                        `<p class="error">Error: ${error.error || 'Failed to encode message'}</p>`;
+                }
+            } catch (error) {
+                document.getElementById('encodeResult').innerHTML = 
+                    '<p class="error">An error occurred while encoding the message.</p>';
+            } finally {
+                encodeBtn.disabled = false;
+                encodeBtn.textContent = 'Encode Message';
+            }
+        });
+
+        // Decode functionality
+        const decodeInput = document.getElementById('decodeInput');
+        const decodeBtn = document.getElementById('decodeBtn');
+
+        decodeInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    document.getElementById('decodedPreview').src = e.target.result;
+                    document.getElementById('decodedPreview').style.display = 'block';
+                    decodeBtn.disabled = false;
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+
+        decodeBtn.addEventListener('click', async () => {
+            const formData = new FormData();
+            formData.append('image', decodeInput.files[0]);
+
+            try {
+                decodeBtn.disabled = true;
+                decodeBtn.textContent = 'Decoding...';
+                
+                const response = await fetch('http://localhost:5001/api/decode', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const data = await response.json();
+                const decodedMessage = document.getElementById('decodedMessage');
+                
+                if (response.ok) {
+                    decodedMessage.textContent = data.message || 'No message found';
+                    decodedMessage.className = '';
+                } else {
+                    decodedMessage.textContent = data.error || 'Failed to decode message';
+                    decodedMessage.className = 'error';
+                }
+            } catch (error) {
+                document.getElementById('decodedMessage').textContent = 
+                    'An error occurred while decoding the message.';
+                document.getElementById('decodedMessage').className = 'error';
+            } finally {
+                decodeBtn.disabled = false;
+                decodeBtn.textContent = 'Decode Message';
+            }
+        });
+    </script>
+</body>
+</html>
